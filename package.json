@@ -1,0 +1,26 @@
+{
+  "name": "food-ordering",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "prebuild": "node scripts/prebuild.mjs",
+    "build": "vite build",
+    "postbuild": "node scripts/verify-build.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.1.1",
+    "@fontsource-variable/figtree": "5.1.1",
+    "firebase": "11.1.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-router-dom": "6.28.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "4.3.4",
+    "sharp": "0.33.5",
+    "vite": "6.0.5"
+  }
+}

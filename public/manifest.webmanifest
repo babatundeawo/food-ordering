@@ -1,0 +1,23 @@
+{
+  "id": "./",
+  "name": "Bukka | Food Ordering",
+  "short_name": "Bukka",
+  "description": "Browse the menu, order online and track your delivery live.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F5F7F1",
+  "theme_color": "#1F7A4D",
+  "lang": "en",
+  "categories": ["food", "shopping"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Browse menu", "url": "./#/menu", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "My orders", "url": "./#/orders", "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
+  ]
+}

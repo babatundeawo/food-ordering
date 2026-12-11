@@ -1,0 +1,124 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function text(d, k, max) { return d.get(k, '') is string && d.get(k, '').size() <= max; }
+
+    // Admin allow-list: documents are created by hand in the Firebase Console only.
+    match /admins/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if false;
+    }
+
+    // Public store settings, edited by admins.
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if isAdmin()
+        && request.resource.data.keys().hasOnly(['storeName','taxRate','deliveryFee','freeDeliveryOver','minOrder','acceptingOrders','offerText','transferDetails','contactPhone','updatedAt'])
+        && request.resource.data.taxRate is number && request.resource.data.taxRate >= 0 && request.resource.data.taxRate <= 1
+        && request.resource.data.deliveryFee is number && request.resource.data.deliveryFee >= 0
+        && text(request.resource.data, 'storeName', 60)
+        && text(request.resource.data, 'offerText', 200)
+        && text(request.resource.data, 'transferDetails', 400)
+        && text(request.resource.data, 'contactPhone', 30);
+    }
+
+    // Menu: public to read, admins manage.
+    match /menu/{id} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['name','description','price','category','emoji','imageUrl','available','featured','popular','sample','createdAt','updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 10000000
+        && request.resource.data.category is string && request.resource.data.category.size() > 0 && request.resource.data.category.size() <= 40
+        && request.resource.data.available is bool
+        && text(request.resource.data, 'description', 400)
+        && text(request.resource.data, 'emoji', 16)
+        && text(request.resource.data, 'imageUrl', 500);
+      allow delete: if isAdmin();
+    }
+
+    // Coupons: a signed-in customer can look up one code; only admins can list or change them.
+    match /coupons/{code} {
+      allow get: if signedIn();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['code','type','value','minOrder','active','label'])
+        && request.resource.data.type in ['percent','fixed']
+        && request.resource.data.value is number && request.resource.data.value > 0
+        && request.resource.data.active is bool
+        && text(request.resource.data, 'label', 100);
+      allow delete: if isAdmin();
+    }
+
+    // Customer profiles (including favourites).
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name','email','phone','address','favorites','createdAt','updatedAt'])
+        && text(request.resource.data, 'name', 80)
+        && text(request.resource.data, 'email', 120)
+        && text(request.resource.data, 'phone', 30)
+        && text(request.resource.data, 'address', 300)
+        && request.resource.data.get('favorites', []) is list
+        && request.resource.data.get('favorites', []).size() <= 100;
+      allow delete: if false;
+    }
+
+    // Orders. The document id is chosen by the app once per checkout, so a double tap cannot create two orders.
+    match /orders/{orderId} {
+      allow get: if signedIn() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if signedIn() && orderId.size() >= 16
+        && request.resource.data.keys().hasOnly(['userId','customerName','phone','address','instructions','paymentMethod','items','subtotal','discount','tax','deliveryFee','total','couponCode','status','code','createdAt','updatedAt'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'placed'
+        && request.resource.data.customerName is string && request.resource.data.customerName.size() > 0 && request.resource.data.customerName.size() <= 80
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 6 && request.resource.data.phone.size() <= 30
+        && request.resource.data.address is string && request.resource.data.address.size() >= 5 && request.resource.data.address.size() <= 300
+        && request.resource.data.instructions is string && request.resource.data.instructions.size() <= 300
+        && request.resource.data.paymentMethod in ['cod','transfer']
+        && request.resource.data.items is list && request.resource.data.items.size() >= 1 && request.resource.data.items.size() <= 40
+        && request.resource.data.subtotal is number && request.resource.data.discount is number
+        && request.resource.data.tax is number && request.resource.data.deliveryFee is number
+        && request.resource.data.total is number && request.resource.data.total >= 0 && request.resource.data.total <= 100000000
+        && request.resource.data.couponCode is string && request.resource.data.couponCode.size() <= 40
+        && request.resource.data.code is string && request.resource.data.code.size() <= 20
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      // Admins change the status. A customer may cancel only while the order is still 'placed'.
+      allow update: if isAdmin()
+        ? request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
+        : (signedIn() && resource.data.userId == request.auth.uid && resource.data.status == 'placed'
+           && request.resource.data.status == 'cancelled'
+           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']));
+      allow delete: if false;
+    }
+
+    // Reviews: one per customer per dish (document id = uid_foodId).
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if signedIn() && reviewId == request.auth.uid + '_' + request.resource.data.foodId
+        && request.resource.data.keys().hasOnly(['userId','userName','foodId','rating','text','createdAt','updatedAt'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && request.resource.data.text is string && request.resource.data.text.size() <= 500
+        && request.resource.data.userName is string && request.resource.data.userName.size() <= 60
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if signedIn() && resource.data.userId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['userId','userName','foodId','rating','text','createdAt','updatedAt'])
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.foodId == resource.data.foodId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && request.resource.data.text is string && request.resource.data.text.size() <= 500
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
