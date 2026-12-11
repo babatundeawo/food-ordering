@@ -3,8 +3,16 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 3
+    groups:
+      react:
+        patterns: ["react", "react-dom", "react-router-dom", "@vitejs/plugin-react"]
+    ignore:
+      # Big version jumps need testing by hand, so only minor and patch updates are proposed.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
